@@ -34,6 +34,46 @@ bad_connect_test() ->
     %% Start with an unlikely port number
     ?assertEqual({error, {tcp, econnrefused}}, riakc_pb_socket:start({127,0,0,1}, 65535)).
 
+start_link_bad_connect_test() ->
+    ?assertEqual({error, {tcp, econnrefused}},
+                 riakc_pb_socket:start_link({127,0,0,1}, 65535)).
+
+start_closed_during_setup_test() ->
+    %% The server closes the socket after STARTTLS, like a lost connection.
+    {ok, Listen} = gen_tcp:listen(0, [binary, {packet, 4}, {active, false}]),
+    {ok, Port} = inet:port(Listen),
+    spawn_link(fun() ->
+                       {ok, Sock} = gen_tcp:accept(Listen),
+                       {ok, _StartTLS} = gen_tcp:recv(Sock, 0),
+                       ok = gen_tcp:close(Sock)
+               end),
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => self()}),
+    try
+        %% start/3, not start_link/3: the old code's exit signal would kill
+        %% this process before the crash report check.
+        ?assertEqual({error, {tcp, closed}},
+                     riakc_pb_socket:start(
+                       "127.0.0.1", Port,
+                       [{credentials, "user", "pass"}, {cacertfile, "ca.pem"}])),
+        ?assertEqual([], flush_crash_reports())
+    after
+        ok = logger:remove_handler(?MODULE),
+        ok = gen_tcp:close(Listen)
+    end.
+
+%% logger handler callback, used by start_closed_during_setup_test/0
+log(#{msg := {report, #{label := {proc_lib, crash}}}} = Event, #{config := Pid}) ->
+    Pid ! {crash_report, Event};
+log(_Event, _Config) ->
+    ok.
+
+flush_crash_reports() ->
+    receive
+        {crash_report, Event} -> [Event | flush_crash_reports()]
+    after 100 ->
+        []
+    end.
+
 queue_disconnected_test() ->
     %% Start with an unlikely port number
     {ok, Pid} = riakc_pb_socket:start({127,0,0,1}, 65535, [queue_if_disconnected]),
