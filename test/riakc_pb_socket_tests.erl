@@ -34,6 +34,33 @@ bad_connect_test() ->
     %% Start with an unlikely port number
     ?assertEqual({error, {tcp, econnrefused}}, riakc_pb_socket:start({127,0,0,1}, 65535)).
 
+start_link_bad_connect_test() ->
+    ?assertEqual({error, {tcp, econnrefused}},
+                 riakc_pb_socket:start_link({127,0,0,1}, 65535)).
+
+start_bad_connect_no_crash_report_test() ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => self()}),
+    try
+        ?assertEqual({error, {tcp, econnrefused}},
+                     riakc_pb_socket:start({127,0,0,1}, 65535)),
+        ?assertEqual([], flush_crash_reports())
+    after
+        ok = logger:remove_handler(?MODULE)
+    end.
+
+%% logger handler callback, used by start_bad_connect_no_crash_report_test/0
+log(#{msg := {report, #{label := {proc_lib, crash}}}} = Event, #{config := Pid}) ->
+    Pid ! {crash_report, Event};
+log(_Event, _Config) ->
+    ok.
+
+flush_crash_reports() ->
+    receive
+        {crash_report, Event} -> [Event | flush_crash_reports()]
+    after 100 ->
+        []
+    end.
+
 queue_disconnected_test() ->
     %% Start with an unlikely port number
     {ok, Pid} = riakc_pb_socket:start({127,0,0,1}, 65535, [queue_if_disconnected]),
