@@ -1326,7 +1326,9 @@ init([Address, Port, Options]) ->
                                           queue = queue:new()}),
     case connect(State) of
         {error, Reason} when State#state.auto_reconnect /= true ->
-            {stop, {tcp, Reason}};
+            %% Not {stop, _}: a failed connect is an expected outcome, so
+            %% exit without a crash report and without killing the caller.
+            {error, {tcp, Reason}};
         {error, _Reason} ->
             erlang:send_after(State#state.reconnect_interval, self(), reconnect),
             {ok, State};
